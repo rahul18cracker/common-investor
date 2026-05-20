@@ -280,6 +280,27 @@ def run_grounding_check(
             description=check.get("description", ""),
         )
 
+    # --- 08_thesis grounding checks ---
+
+    if check_id == "quality_score_component_sum":
+        return _check_quality_score_decomposition(
+            check_id=check_id,
+            severity=severity,
+            builder_output=builder_output,
+            description=check.get("description", ""),
+        )
+
+    # --- 04_moat grounding checks ---
+
+    if check_id == "roic_eps_divergence_reconciliation":
+        return _check_roic_eps_divergence(
+            check_id=check_id,
+            severity=severity,
+            builder_output=builder_output,
+            agent_bundle=agent_bundle,
+            description=check.get("description", ""),
+        )
+
     # --- Generic rule-based checks from contract contradiction_rule ---
 
     if check.get("contradiction_rule"):
@@ -673,6 +694,167 @@ def _check_subject_vs_peers_relative(
         "passed": True,
         "severity": severity,
         "details": f"Subject {field}={sub_f:.1f} vs peer avg={avg_peer:.1f}",
+    }
+
+
+_QS_REQUIRED_KEYS = frozenset(
+    ["moat_durability", "revenue_quality", "pricing_power", "industry_structure", "management_allocation", "balance_sheet"]
+)
+_QS_MAX_VALUES = {
+    "moat_durability": 25,
+    "revenue_quality": 15,
+    "pricing_power": 15,
+    "industry_structure": 15,
+    "management_allocation": 20,
+    "balance_sheet": 10,
+}
+
+
+def _check_quality_score_decomposition(
+    check_id: str,
+    severity: str,
+    builder_output: dict[str, Any],
+    description: str,
+) -> dict[str, Any]:
+    """Verify quality_score_breakdown exists with 6 keys that sum to quality_score_0_to_100."""
+    total_score = builder_output.get("quality_score_0_to_100")
+    breakdown = builder_output.get("quality_score_breakdown")
+
+    if breakdown is None:
+        return {
+            "id": check_id,
+            "passed": False,
+            "severity": severity,
+            "details": f"quality_score_breakdown field is missing. {description}",
+        }
+
+    if not isinstance(breakdown, dict):
+        return {
+            "id": check_id,
+            "passed": False,
+            "severity": severity,
+            "details": f"quality_score_breakdown must be an object, got {type(breakdown).__name__}. {description}",
+        }
+
+    missing_keys = _QS_REQUIRED_KEYS - set(breakdown.keys())
+    if missing_keys:
+        return {
+            "id": check_id,
+            "passed": False,
+            "severity": severity,
+            "details": f"quality_score_breakdown missing keys: {sorted(missing_keys)}. {description}",
+        }
+
+    # Check each component is within its allowed max
+    violations = []
+    component_sum = 0
+    for key in _QS_REQUIRED_KEYS:
+        val = breakdown.get(key)
+        try:
+            v = float(val)
+        except (TypeError, ValueError):
+            violations.append(f"{key}={val!r} is not numeric")
+            continue
+        max_val = _QS_MAX_VALUES[key]
+        if v < 0 or v > max_val:
+            violations.append(f"{key}={v} out of range [0,{max_val}]")
+        component_sum += v
+
+    if violations:
+        return {
+            "id": check_id,
+            "passed": False,
+            "severity": severity,
+            "details": f"Component value violations: {violations}. {description}",
+        }
+
+    if total_score is not None:
+        try:
+            total_f = float(total_score)
+            if abs(component_sum - total_f) > 2:
+                return {
+                    "id": check_id,
+                    "passed": False,
+                    "severity": severity,
+                    "details": (
+                        f"quality_score_breakdown sums to {component_sum:.0f} "
+                        f"but quality_score_0_to_100={total_f:.0f} (delta={abs(component_sum - total_f):.0f}, max 2). {description}"
+                    ),
+                }
+        except (TypeError, ValueError):
+            pass
+
+    return {
+        "id": check_id,
+        "passed": True,
+        "severity": severity,
+        "details": f"quality_score_breakdown valid: sum={component_sum:.0f}, total_score={total_score}",
+    }
+
+
+def _check_roic_eps_divergence(
+    check_id: str,
+    severity: str,
+    builder_output: dict[str, Any],
+    agent_bundle: dict[str, Any],
+    description: str,
+) -> dict[str, Any]:
+    """When durability_rating >= 4 but eps_cagr_5y < -5%, notes must explain the divergence.
+
+    A high durability rating co-existing with negative EPS CAGR is a tension that demands
+    explicit analyst reconciliation — otherwise the output appears to ignore contradictory data.
+    """
+    durability = builder_output.get("durability_rating_0_to_5")
+    eps_cagr = resolve_path(agent_bundle, "metrics.growths_extended.eps_cagr_5y")
+
+    if durability is None or eps_cagr is None:
+        return {
+            "id": check_id,
+            "passed": True,
+            "severity": severity,
+            "details": "durability or eps_cagr_5y missing — check skipped",
+        }
+
+    try:
+        dur_f = float(durability)
+        eps_f = float(eps_cagr)
+    except (TypeError, ValueError):
+        return {"id": check_id, "passed": True, "severity": severity, "details": "Non-numeric, skipped"}
+
+    # Only fires when there is a real tension: strong moat claim + declining earnings
+    if dur_f < 4 or eps_f >= -0.05:
+        return {
+            "id": check_id,
+            "passed": True,
+            "severity": severity,
+            "details": f"No tension: durability={dur_f}, eps_cagr_5y={eps_f:.3f}",
+        }
+
+    # Tension exists — notes must contain reconciliation language
+    notes = str(builder_output.get("notes", "")).lower()
+    reconciliation_signals = [
+        "eps", "earnings", "temporary", "reinvest", "reinvestment", "one-time", "one time",
+        "restructur", "impairment", "write-off", "write-down", "headwind", "pressur",
+        "decline", "despite", "although", "however", "margin", "revenue growth",
+    ]
+    has_reconciliation = any(sig in notes for sig in reconciliation_signals)
+
+    if not has_reconciliation:
+        return {
+            "id": check_id,
+            "passed": False,
+            "severity": severity,
+            "details": (
+                f"durability_rating={dur_f} (>=4) but eps_cagr_5y={eps_f:.1%} (<-5%). "
+                f"notes field must explain this divergence. {description}"
+            ),
+        }
+
+    return {
+        "id": check_id,
+        "passed": True,
+        "severity": severity,
+        "details": f"Divergence tension present (durability={dur_f}, eps_cagr_5y={eps_f:.1%}) — notes contains reconciliation",
     }
 
 

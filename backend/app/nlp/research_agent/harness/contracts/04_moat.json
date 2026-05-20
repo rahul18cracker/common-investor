@@ -160,6 +160,14 @@
       "verify_against": "output.regulatory_assets.evidence",
       "contradiction_rule": "present=true AND evidence does not name specific regulatory asset",
       "severity": "hard"
+    },
+    {
+      "id": "roic_eps_divergence_reconciliation",
+      "description": "When durability_rating >= 4 (strong/fortress moat) but eps_cagr_5y < -5%, the notes field must explain the divergence. A high durability claim with declining earnings requires reconciliation — e.g. temporary headwinds, reinvestment cycles, one-time items, or structural revenue-vs-EPS splits. Absence of reconciliation implies the analyst ignored contradictory evidence.",
+      "claim_source": "output.durability_rating_0_to_5",
+      "verify_against": "agent_bundle.metrics.growths_extended.eps_cagr_5y",
+      "contradiction_rule": "durability_rating >= 4 AND eps_cagr_5y < -0.05 AND notes does not contain reconciliation of roic vs eps divergence",
+      "severity": "soft"
     }
   ],
 
@@ -202,7 +210,7 @@
     "llm_score_maximum": 20
   },
 
-  "framework_focus": "Apply Rule #1 Five Moat Types (switching costs, network effects, scale/cost advantage, brand, regulatory/toll bridge). Evidence must link to ROIC persistence, gross margin stability, or specific competitive barriers. Rate durability 0-5 per QVG methodology — this score feeds the thesis sprint's quality_score_0_to_100 (moat is 25% of total quality score). Moat is the most analytically important sprint because it determines whether returns are sustainable.",
+  "framework_focus": "Apply Rule #1 Five Moat Types (switching costs, network effects, scale/cost advantage, brand, regulatory/toll bridge). Evidence must link to ROIC persistence, gross margin stability, or specific competitive barriers. Rate durability 0-5 per QVG methodology — this score feeds the thesis sprint's quality_score_0_to_100 (moat is 25% of total quality score). Moat is the most analytically important sprint because it determines whether returns are sustainable. IMPORTANT: If you assign durability >= 4 but the company shows negative EPS CAGR (5Y < -5%), your notes field MUST explicitly reconcile this tension — explain whether the decline is temporary (restructuring, reinvestment cycle, one-time items) or structural, and why the moat rating is nonetheless justified.",
 
   "notes": "Moat sprint is highest-leverage for qualitative analysis. The durability rating (0-5) directly feeds thesis quality scoring and determines investment thesis feasibility. All moat claims must be mechanistically specific and grounded in financial persistence metrics from prior sprints. QVG framework prioritizes moat quality as proxy for competitive durability."
 }

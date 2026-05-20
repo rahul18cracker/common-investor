@@ -136,14 +136,17 @@ def check_cross_references(
         elif match_type == "substring_either_direction":
             passed = source_str.lower() in target_str.lower() or target_str.lower() in source_str.lower()
         elif match_type == "directional_consistency":
-            # Both values should be on the same side of their midpoints.
-            # source is typically a 0-1 float; target is typically a 0-5 int.
+            # Fails only when the delta between source*5 and target exceeds 2.0.
+            # Pure direction checks (above/below midpoint) were too strict: the
+            # quant model measures capital deployment mechanics while the LLM
+            # judges outcomes — legitimate disagreements (SBUX, MA) were blocked.
+            # The management_score_consistency grounding check (soft, >1.5) still
+            # catches genuine misalignment without blocking defensible divergences.
             try:
                 src_f = float(source_val)
                 tgt_f = float(target_val)
-                src_mid = 0.5 if src_f <= 1.0 else (src_f / 2)
-                tgt_mid = 2.5
-                passed = (src_f >= src_mid) == (tgt_f >= tgt_mid)
+                src_scaled = src_f * 5.0 if src_f <= 1.0 else src_f
+                passed = abs(src_scaled - tgt_f) <= 2.0
             except (TypeError, ValueError):
                 passed = True  # can't compare numerically — skip
         elif match_type in ("directional_within_1.5", "exact", "semantic_coherence", "skip"):

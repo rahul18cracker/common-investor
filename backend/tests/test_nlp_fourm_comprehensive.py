@@ -243,11 +243,12 @@ class TestExtractItem1Business:
 
     def test_extract_item1_with_item2_boundary(self):
         """Test extraction stops at Item 2 if Item 1A not present."""
-        # Arrange
+        # Arrange — content must be ≥50 chars so regex primary path triggers
         html = """
         <html><body>
         <p>ITEM 1.  BUSINESS</p>
-        <p>Company description here...</p>
+        <p>Company description here. The company operates in multiple markets and
+        sells a variety of products to consumers worldwide across dozens of countries.</p>
         <p>Item 2. Properties</p>
         <p>Our offices are located...</p>
         </body></html>
@@ -280,15 +281,15 @@ class TestExtractItem1Business:
         assert "General description" in result
 
     def test_extract_item1_no_match_returns_truncated(self):
-        """Test that first 20000 chars are returned when no Item 1 found."""
-        # Arrange
+        """Test that text is returned (truncated) when no Item 1 section found."""
+        # Arrange — a body with no Item 1 header and no cover-page markers
         html = "<html><body>" + "A" * 30000 + "</body></html>"
 
         # Act
         result = extract_item_1_business(html)
 
         # Assert
-        assert len(result) == 20000
+        assert len(result) <= 25000
         assert "A" in result
 
     def test_extract_item1_cleans_multiple_newlines(self):

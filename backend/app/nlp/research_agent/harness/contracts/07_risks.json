@@ -161,7 +161,7 @@
   "notes": "07_risks is the final data-driven sprint before thesis synthesis. Hard grounding checks enforce: leverage/debt flagging when debt is rising and FCF margins are weak; moat-disruption consistency (weak moat = material disruption risk must be acknowledged); management risk alignment (poor management rating = capital allocation risk must be named); balance sheet risk flagging when balance_sheet score <= 2. monitoring_triggers are deterministic test vectors for ongoing portfolio monitoring \u2014 each must be measurable and have a clear breach action. The agent must not output generic risk lists; every risk and trigger must trace to agent_bundle signals or prior sprint context.",
   "sprint": "07_risks",
   "version": "1.0",
-  "model_tier": "haiku",
+  "model_tier": "sonnet",
   "max_retries": 2,
   "timeout_seconds": 120,
   "eval_timeout_seconds": 30,
