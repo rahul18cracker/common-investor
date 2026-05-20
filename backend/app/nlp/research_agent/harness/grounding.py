@@ -698,7 +698,14 @@ def _check_subject_vs_peers_relative(
 
 
 _QS_REQUIRED_KEYS = frozenset(
-    ["moat_durability", "revenue_quality", "pricing_power", "industry_structure", "management_allocation", "balance_sheet"]
+    [
+        "moat_durability",
+        "revenue_quality",
+        "pricing_power",
+        "industry_structure",
+        "management_allocation",
+        "balance_sheet",
+    ]
 )
 _QS_MAX_VALUES = {
     "moat_durability": 25,
@@ -833,9 +840,25 @@ def _check_roic_eps_divergence(
     # Tension exists — notes must contain reconciliation language
     notes = str(builder_output.get("notes", "")).lower()
     reconciliation_signals = [
-        "eps", "earnings", "temporary", "reinvest", "reinvestment", "one-time", "one time",
-        "restructur", "impairment", "write-off", "write-down", "headwind", "pressur",
-        "decline", "despite", "although", "however", "margin", "revenue growth",
+        "eps",
+        "earnings",
+        "temporary",
+        "reinvest",
+        "reinvestment",
+        "one-time",
+        "one time",
+        "restructur",
+        "impairment",
+        "write-off",
+        "write-down",
+        "headwind",
+        "pressur",
+        "decline",
+        "despite",
+        "although",
+        "however",
+        "margin",
+        "revenue growth",
     ]
     has_reconciliation = any(sig in notes for sig in reconciliation_signals)
 

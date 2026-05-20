@@ -76,7 +76,7 @@ def extract_item_1_business(html_text: str) -> str:
     cover_end = text.find("DOCUMENTS INCORPORATED BY REFERENCE")
     body_start = (cover_end + len("DOCUMENTS INCORPORATED BY REFERENCE")) if cover_end >= 0 else 0
 
-    search_window = text[body_start: body_start + 60000]
+    search_window = text[body_start : body_start + 60000]
     paragraphs = re.split(r"\n\s*\n", search_window)
     _page_ref = re.compile(r"(?i)(?:page\s+\d|K-\s*\d|\n\d{1,3}\s*$|^[\d\s\xa0]+$|table\s+of\s+contents)")
     collected: list[str] = []
