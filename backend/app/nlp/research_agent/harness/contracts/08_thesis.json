@@ -18,6 +18,7 @@
     "required_fields": [
       "stance",
       "quality_score_0_to_100",
+      "quality_score_breakdown",
       "confidence",
       "key_points",
       "falsifiers",
@@ -26,6 +27,7 @@
     "field_types": {
       "stance": "string",
       "quality_score_0_to_100": "integer",
+      "quality_score_breakdown": "object",
       "confidence": "string",
       "key_points": "array[string]",
       "falsifiers": "string",
@@ -94,10 +96,10 @@
     },
     {
       "id": "quality_score_component_sum",
-      "description": "quality_score_0_to_100 should decompose into six components (moat_durability 0-25, revenue_quality 0-15, pricing_power 0-15, industry_structure 0-15, management_allocation 0-20, balance_sheet 0-10) that sum to output score",
+      "description": "quality_score_breakdown must contain six keys (moat_durability, revenue_quality, pricing_power, industry_structure, management_allocation, balance_sheet) and their sum must equal quality_score_0_to_100 within ±2 (rounding tolerance). Max values: moat_durability 25, revenue_quality 15, pricing_power 15, industry_structure 15, management_allocation 20, balance_sheet 10.",
       "claim_source": "output.quality_score_0_to_100",
-      "verify_against": "output",
-      "contradiction_rule": "quality_score component breakdown is missing or does not aggregate correctly",
+      "verify_against": "output.quality_score_breakdown",
+      "contradiction_rule": "quality_score_breakdown missing required keys OR component sum deviates from quality_score_0_to_100 by more than 2",
       "severity": "hard"
     },
     {
@@ -177,6 +179,6 @@
     "llm_score_minimum": 10,
     "llm_score_maximum": 20
   },
-  "framework_focus": "Apply Rule #1 Four Ms + QVG lens to synthesize all 7 prior sprints. Quality_score_0_to_100 must explicitly decompose into six anchored components: Moat & Durability (0-25, = durability_rating * 5), Revenue Quality (0-15, from business_profile recurrence + unit_economics), Pricing Power (0-15, anchored to pricing_power_score * 15), Industry Structure (0-15, from industry verdict: good=12-15, neutral=7-11, poor=0-6), Management & Allocation (0-20, = management_rating * 4), Balance Sheet Resilience (0-10, = balance_sheet_score * 2). Stance thresholds: buy (score>=70 AND moat>=3 AND management>=3), hold (score 50-69), avoid (score<50 OR moat<=1 OR risk>=4). Time horizon reflects business durability (shorter for commodities, longer for network-effect platforms). Falsifiers are thesis-breaking events with clear trigger conditions. The 14/20 LLM threshold is the highest of any sprint and reflects synthesis cognitive load \u2014 incoherent thesis failures are not recoverable downstream.",
+  "framework_focus": "Apply Rule #1 Four Ms + QVG lens to synthesize all 7 prior sprints. Quality_score_0_to_100 MUST be a JSON object with key 'quality_score_breakdown' containing exactly six sub-keys: moat_durability (0-25, = durability_rating * 5), revenue_quality (0-15, from business_profile recurrence + unit_economics), pricing_power (0-15, anchored to pricing_power_score * 15), industry_structure (0-15, from industry verdict: good=12-15, neutral=7-11, poor=0-6), management_allocation (0-20, = management_rating * 4), balance_sheet (0-10, = balance_sheet_resilience * 2). The sum of all six components must equal quality_score_0_to_100 (\u00b11 for rounding). BANKING/FINANCIAL SECTOR GUIDANCE: For banks, insurance companies, and financial services firms, owner_earnings from traditional CFO-CapEx is not meaningful \u2014 use pre-provision operating earnings or net interest income stability as the proxy for earnings power instead. Do not mark banking financials as 'data_incomplete' solely due to missing FCF margin; instead assess earnings quality via NIM, efficiency ratio, and loan loss provisions. Stance thresholds: buy (score>=70 AND moat>=3 AND management>=3), hold (score 50-69), avoid (score<50 OR moat<=1 OR risk>=4). Time horizon reflects business durability (shorter for commodities, longer for network-effect platforms). Falsifiers are thesis-breaking events with clear trigger conditions.",
   "notes": "08_thesis is the synthesis sprint \u2014 it depends on all 7 prior sprints and produces the final investment recommendation. It uses Claude Sonnet (not Haiku) due to the synthesis cognitive load. The quality_score_0_to_100 must decompose explicitly into six weighted components: Moat & Durability (0-25, anchored to 04_moat.durability_rating * 5), Revenue Quality (0-15, from business_profile recurrence + unit_economics), Pricing Power (0-15, anchored to quality_scores.pricing_power_score * 15), Industry Structure (0-15, anchored to 03_industry.verdict: good=12-15, neutral=7-11, poor=0-6), Management & Allocation (0-20, anchored to 05_management.rating_0_to_5 * 4), Balance Sheet Resilience (0-10, anchored to four_ms.balance_sheet * 2). Stance thresholds: buy (score>=70 AND moat>=3 AND management>=3), hold (score 50-69), avoid (score<50 OR moat<=1). The 14/20 LLM threshold is the highest of any sprint and reflects the synthesis nature of this output \u2014 incoherent thesis failures are not recoverable downstream."
 }

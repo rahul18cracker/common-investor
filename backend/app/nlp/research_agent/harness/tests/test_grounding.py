@@ -560,3 +560,142 @@ class TestRunAllGroundingChecks:
         result = run_all_grounding_checks(checks, output, bundle)
         assert not result["pass"]
         assert result["contradictions_found"] == 2
+
+
+# --- 08_thesis: quality_score_component_sum ---
+
+
+_QS_CHECK = {"id": "quality_score_component_sum", "severity": "hard"}
+_VALID_BREAKDOWN = {
+    "moat_durability": 20,
+    "revenue_quality": 12,
+    "pricing_power": 10,
+    "industry_structure": 12,
+    "management_allocation": 16,
+    "balance_sheet": 7,
+}  # sum = 77
+
+
+class TestQualityScoreComponentSum:
+    def test_valid_breakdown_passes(self):
+        output = {"quality_score_0_to_100": 77, "quality_score_breakdown": _VALID_BREAKDOWN}
+        result = run_grounding_check(_QS_CHECK, output, {})
+        assert result["passed"]
+
+    def test_sum_within_tolerance_passes(self):
+        # Sum = 77, score = 78 — delta 1, within ±2
+        output = {"quality_score_0_to_100": 78, "quality_score_breakdown": _VALID_BREAKDOWN}
+        result = run_grounding_check(_QS_CHECK, output, {})
+        assert result["passed"]
+
+    def test_sum_exceeds_tolerance_fails(self):
+        # Sum = 77, score = 72 — delta 5, exceeds ±2
+        output = {"quality_score_0_to_100": 72, "quality_score_breakdown": _VALID_BREAKDOWN}
+        result = run_grounding_check(_QS_CHECK, output, {})
+        assert not result["passed"]
+        assert "delta" in result["details"].lower() or "sums" in result["details"].lower()
+
+    def test_missing_breakdown_field_fails(self):
+        output = {"quality_score_0_to_100": 77}
+        result = run_grounding_check(_QS_CHECK, output, {})
+        assert not result["passed"]
+        assert "missing" in result["details"].lower()
+
+    def test_missing_component_key_fails(self):
+        breakdown = {k: v for k, v in _VALID_BREAKDOWN.items() if k != "moat_durability"}
+        output = {"quality_score_0_to_100": 57, "quality_score_breakdown": breakdown}
+        result = run_grounding_check(_QS_CHECK, output, {})
+        assert not result["passed"]
+        assert "moat_durability" in result["details"].lower()
+
+    def test_component_exceeds_max_fails(self):
+        breakdown = {**_VALID_BREAKDOWN, "moat_durability": 30}  # max is 25
+        output = {"quality_score_0_to_100": 87, "quality_score_breakdown": breakdown}
+        result = run_grounding_check(_QS_CHECK, output, {})
+        assert not result["passed"]
+        assert "range" in result["details"].lower()
+
+    def test_non_numeric_component_fails(self):
+        breakdown = {**_VALID_BREAKDOWN, "moat_durability": "high"}
+        output = {"quality_score_0_to_100": 77, "quality_score_breakdown": breakdown}
+        result = run_grounding_check(_QS_CHECK, output, {})
+        assert not result["passed"]
+
+    def test_breakdown_not_dict_fails(self):
+        output = {"quality_score_0_to_100": 77, "quality_score_breakdown": "high quality"}
+        result = run_grounding_check(_QS_CHECK, output, {})
+        assert not result["passed"]
+
+    def test_no_total_score_still_validates_components(self):
+        output = {"quality_score_breakdown": _VALID_BREAKDOWN}
+        result = run_grounding_check(_QS_CHECK, output, {})
+        assert result["passed"]
+
+
+# --- 04_moat: roic_eps_divergence_reconciliation ---
+
+
+_DIVERGENCE_CHECK = {"id": "roic_eps_divergence_reconciliation", "severity": "soft"}
+
+
+def _bundle_with_eps(eps_cagr_5y):
+    return {"metrics": {"growths_extended": {"eps_cagr_5y": eps_cagr_5y}}}
+
+
+class TestRoicEpsDivergenceReconciliation:
+    def test_no_tension_low_durability(self):
+        # durability=2, eps negative — no tension (threshold is 4)
+        output = {"durability_rating_0_to_5": 2, "notes": "Weak moat."}
+        result = run_grounding_check(_DIVERGENCE_CHECK, output, _bundle_with_eps(-0.15))
+        assert result["passed"]
+
+    def test_no_tension_positive_eps(self):
+        # durability=4, eps positive — no tension
+        output = {"durability_rating_0_to_5": 4, "notes": "Strong moat with ROIC above 20%."}
+        result = run_grounding_check(_DIVERGENCE_CHECK, output, _bundle_with_eps(0.08))
+        assert result["passed"]
+
+    def test_no_tension_eps_just_above_threshold(self):
+        # durability=5, eps at -4.9% — just above -5% threshold, no trigger
+        output = {"durability_rating_0_to_5": 5, "notes": "Fortress moat."}
+        result = run_grounding_check(_DIVERGENCE_CHECK, output, _bundle_with_eps(-0.049))
+        assert result["passed"]
+
+    def test_tension_with_reconciliation_passes(self):
+        # durability=4, eps=-10% — tension exists but notes explains it
+        output = {
+            "durability_rating_0_to_5": 4,
+            "notes": "EPS decline is temporary due to restructuring charges; underlying revenue growth remains positive and margins are expected to recover.",
+        }
+        result = run_grounding_check(_DIVERGENCE_CHECK, output, _bundle_with_eps(-0.10))
+        assert result["passed"]
+
+    def test_tension_without_reconciliation_fails(self):
+        # durability=4, eps=-10% — tension but notes is generic
+        output = {
+            "durability_rating_0_to_5": 4,
+            "notes": "The company has a strong brand and market position.",
+        }
+        result = run_grounding_check(_DIVERGENCE_CHECK, output, _bundle_with_eps(-0.10))
+        assert not result["passed"]
+        assert result["severity"] == "soft"
+
+    def test_tension_durability_5_fails_without_reconciliation(self):
+        output = {
+            "durability_rating_0_to_5": 5,
+            "notes": "Excellent moat across all five sources.",
+        }
+        result = run_grounding_check(_DIVERGENCE_CHECK, output, _bundle_with_eps(-0.08))
+        assert not result["passed"]
+
+    def test_missing_durability_skipped(self):
+        output = {"notes": "Some notes."}
+        result = run_grounding_check(_DIVERGENCE_CHECK, output, _bundle_with_eps(-0.10))
+        assert result["passed"]
+        assert "missing" in result["details"].lower() or "skipped" in result["details"].lower()
+
+    def test_missing_eps_skipped(self):
+        output = {"durability_rating_0_to_5": 4, "notes": "Strong moat."}
+        result = run_grounding_check(_DIVERGENCE_CHECK, output, {"metrics": {}})
+        assert result["passed"]
+        assert "skipped" in result["details"].lower()
