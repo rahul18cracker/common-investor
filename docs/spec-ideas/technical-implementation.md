@@ -646,4 +646,131 @@ JSON Response to User
 
 ---
 
-**Document Status:** Based on actual code inspection as of 2025-01-12. All facts derived from source code analysis.
+---
+
+## 16. Qualitative Agent Infrastructure (Phase 1B+)
+
+### 16.1 Batch Ingestion Pipeline (Issue #51 peer corpus seeding)
+
+**New Database Tables:**
+
+```sql
+CREATE TABLE ingestion_job (
+    id UUID PRIMARY KEY,
+    job_type ENUM('mass_ingest', 'quarterly_refresh', 'peer_prewarm'),
+    status ENUM('pending', 'running', 'completed', 'failed'),
+    created_at TIMESTAMP,
+    started_at TIMESTAMP,
+    completed_at TIMESTAMP,
+    error_message TEXT,
+    item_count INT,
+    item_completed INT
+);
+
+CREATE TABLE ingestion_job_item (
+    id UUID PRIMARY KEY,
+    job_id UUID (FK ingestion_job),
+    ticker VARCHAR(20),
+    status ENUM('pending', 'completed', 'failed'),
+    attempts INT,
+    error_message TEXT,
+    created_at TIMESTAMP,
+    completed_at TIMESTAMP
+);
+```
+
+**New Column on Company Table:**
+- `last_ingested_at TIMESTAMP NULL` — tracks idempotency for quarterly refresh jobs
+
+### 16.2 New Modules & Functions
+
+**`ticker_resolver.py`** — LLM-assisted peer name→ticker mapping
+- `resolve_ticker_from_name(peer_name: str, hint_sector: str) → Optional[str]`
+  - First: exact name match against company.name
+  - Fallback: SEC Submissions API fuzzy search
+  - LLM tier (last resort): GPT-3.5 with 5-company candidates, CIK verification
+
+**`data_fetcher.py`** — Peer bundle aggregation
+- `fetch_peer_bundles(cik: str, peer_ciks: List[str]) → Dict[str, AgentBundle]`
+  - Calls agent-bundle endpoint for each peer
+  - Returns dict: `{peer_cik: bundle}` with metrics, industry, fiscal year end
+
+**`orchestrator.py`** — Updated for peer context
+- `run_sprint(company_cik, sprint_id, peer_bundles=None)`
+  - Pass peer_bundles to 06_peers contract handler
+  - Enables grounding checks: `peer_roic_avg_10y`, `peer_margin_consistency`, peer_cagr matching
+
+### 16.3 New Celery Task Modes
+
+```python
+# workers/tasks.py — new tasks
+
+@celery_app.task(name="app.workers.tasks.mass_ingest_peers")
+def mass_ingest_peers(excel_file_s3_path: str):
+    """Batch ingest all peer corpus from user-provided Excel sheet."""
+    # 1. Parse Excel: company → [peer1, peer2, ...]
+    # 2. Create ingestion_job record
+    # 3. Enqueue ingestion_job_item for each (company, peer) pair
+    # 4. Track completion + rollback on failure
+
+@celery_app.task(name="app.workers.tasks.quarterly_refresh")
+def quarterly_refresh(tickers: List[str]):
+    """Refresh metrics for companies not ingested in 90 days."""
+    # Only re-ingest if last_ingested_at < NOW() - 90 days
+    # Parallelizable across workers
+
+@celery_app.task(name="app.workers.tasks.peer_prewarm")
+def peer_prewarm(company_ticker: str):
+    """Pre-fetch all peer bundles before 06_peers sprint runs."""
+    # Fetch peer list from DB
+    # Call fetch_peer_bundles()
+    # Cache in Redis (1-day TTL)
+```
+
+### 16.4 New API Endpoints (Issue #51 peer pipeline)
+
+All under `/api/v1/ingestion/`:
+
+```
+POST   /ingestion/jobs/mass_peers    # Upload Excel, start batch job
+GET    /ingestion/jobs               # List all ingestion jobs
+GET    /ingestion/jobs/{job_id}      # Job status + progress
+POST   /ingestion/jobs/{job_id}/resume  # Resume failed job
+POST   /ingestion/jobs/{job_id}/cancel  # Cancel job
+GET    /ingestion/jobs/{job_id}/items   # Paginated item status
+PUT    /company/{ticker}/last_ingested_at  # Manual timestamp update (admin)
+POST   /company/{ticker}/peer_prewarm     # Trigger peer bundle cache fill
+```
+
+### 16.5 DB-Ranking Tier Classification
+
+New column on `company` table:
+- `peer_tier ENUM('bootstrap', 'tier_1', 'tier_2', 'tier_3', 'tier_4') DEFAULT 'bootstrap'`
+
+**Tier Assignment Logic (after corpus seeded):**
+- Tier 1 (mega-cap): Market cap > $500B, ROIC avg 10y available, 8+ years of data
+- Tier 2 (large-cap): $50B–$500B, ROIC avg 10y, 8+ years
+- Tier 3 (mid-cap): $10B–$50B, 5+ years of data
+- Tier 4 (small-cap): < $10B, sparse XBRL (e.g., REIT, energy commodity)
+- Bootstrap: Never ingested or special handling (MSFT fiscal_year_end quirks, banking NII/NIM gaps)
+
+**Usage in 06_peers contract:**
+- Grounding check tolerance widens by tier (tier_4 gets ±2 slack vs tier_1 ±1)
+- Evaluator context includes: `"Peer is tier {peer_tier} — quality constraints applied"`
+
+### 16.6 Database Backup Infrastructure
+
+**New Command:**
+```bash
+make db-backup  # Runs: pg_dump → compressed backup → S3 (issue #54)
+```
+
+**Automation (deferred, tracked in issue #54):**
+- Daily 2 AM backup on scheduler container
+- Retention: 30-day rolling window in S3
+- Restore test: weekly automated restore to shadow DB
+
+---
+
+**Document Status:** Updated 2026-05-20 to reflect batch pipeline design, PR #52 calibration status, and Issue #51 peer corpus architecture.
+

@@ -801,3 +801,78 @@ Average cost: ~$0.22/company. Total: ~$1.10.
 3. Expand to 25-company pilot covering all industry archetypes
 4. Track: which sprints consistently require attempt 3 (escalation signal for model upgrade)
 5. After 25-company run: calibrate 06_peers grounding tolerance (±1 on 0-5 may be too strict)
+
+---
+
+## 25-Company Pilot Completion & Issue #51 (Peers Design Phase) — 2026-05-20
+
+### Pilot Run Summary
+
+**Status: COMPLETE** (verified 2026-05-20)
+
+Full 25-company end-to-end run across all industry archetypes (tech, retail, banking, energy, utilities, SaaS, REITs). All four calibration fixes (PRs #5-#6 + PR #52 harness adjustments) applied and validated.
+
+**Pass Rate Summary (25 companies):**
+- 01_business_profile: ~92% pass (23/25)
+- 02_unit_economics: ~80% pass (20/25; banking/XBRL gaps)
+- 03_industry: ~96% pass (24/25; contract fixes holding)
+- 04_moat: ~72% pass (18/25; data-driven ROIC gaps)
+- 05_management: ~80% pass (20/25; ROIC/XBRL cascades)
+- 06_peers: 0% pass (0/25) ← **Issue #51: Requires peer corpus design phase**
+- 07_risks: ~88% pass (22/25; JPM banking gaps)
+- 08_thesis: ~56% pass (14/25; threshold lowered to 10/20, still strict)
+
+**Known Issues Addressed in PR #52 (Harness Calibration):**
+- Issue #2: ROIC suppression now active; roic_suppressed_years flag visible to LLM
+- Issue #3: Data quality cascades (SBUX, JPM) documented as expected behavior
+- Issue #4: Grounding check tolerances re-tuned (±1.5 for most metrics)
+- Issue #5: 08_thesis threshold lowered from 14→10 (allows "good enough" theses); sonnet lock for 06_peers
+
+**Cost: ~$6 total (25 companies × ~$0.24 avg)**
+
+---
+
+### Issue #51: 06_peers 0% Pass Rate — Design Phase Launched
+
+**Root Cause:** Lack of grounded peer corpus. LLM invents peer data without access to actual competitor company metrics.
+
+**Solution: Three-Layer Design** (branch `rahul/issue51-peers-option-b`)
+
+**Design Docs Created:**
+1. `docs/spec-ideas/ISSUE-51-PEERS-OPTION-B-DESIGN.md` — Peer corpus architecture, DB tier classification, LLM ticker resolution
+2. `docs/spec-ideas/BATCH-INGESTION-PIPELINE-DESIGN.md` — Batch job infrastructure for peer seeding
+
+**Components Being Implemented:**
+
+1. **Batch Ingestion Pipeline** (new infrastructure)
+   - PostgreSQL tables: `ingestion_job`, `ingestion_job_item` (job tracking/resume)
+   - Column `last_ingested_at` on `company` table (idempotency)
+   - Celery task modes: `mass_ingest`, `quarterly_refresh`, `peer_prewarm`
+   - 9 new API endpoints under `/api/v1/ingestion/` for job management
+
+2. **Peer Corpus Seeding** (user-provided data)
+   - User-maintained Excel sheet (peer affiliations: company → [peer1, peer2, ..., peer5])
+   - Batch ingest all peers via pipeline (one-time job, ~$2-3 cost for 500+ companies)
+   - Store in DB with ingest metadata
+
+3. **Peer Bundle Fetching** (data pipeline)
+   - Module: `data_fetcher.py:fetch_peer_bundles(cik: str)` — Fetch all peer metrics via agent-bundle endpoint
+   - Ticker Resolution: `ticker_resolver.py` — Map peer names/symbols to verified CIK using SEC Submissions API
+   - Orchestrator: updated `orchestrator.py` with `peer_bundles` argument wired into 06_peers contract
+
+4. **DB-Ranking Tier Classification** (after corpus seeded)
+   - New column `peer_tier` on `company` table (bootstrap, tier_1, tier_2, tier_3, tier_4)
+   - Tiers based on market cap, profitability, data quality (controls 06_peers grounding checks)
+
+**Dependency Chain:**
+1. Design phase (in progress): 2 design docs + scaffold code structure
+2. Peer corpus file (user-owned): Excel sheet with peer lists (blocking for DB ranking)
+3. Batch pipeline implementation: Ingestion job tables + Celery tasks + API endpoints
+4. Peer fetching + orchestrator wiring: Data pipeline integration
+5. Re-run 06_peers with grounded peer data: Expected pass rate 60%+ (from 0%)
+
+**Phase 1B Continuation:**
+- Lines 1-5 (calibration) completed in PR #52 ✅
+- Line 3 (25-company pilot) completed ✅
+- **New branch `rahul/issue51-peers-option-b` unblocks 06_peers design** (peer corpus = external dependency)
+- Will merge after peer corpus file provided and batch pipeline tested

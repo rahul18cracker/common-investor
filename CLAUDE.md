@@ -28,9 +28,22 @@ Design docs: `docs/spec-ideas/` contains the full spec evolution from business i
 - **Balance Sheet Resilience** (0-5): weighted from interest coverage (40%), debt/equity (30%), net debt trend (30%).
 - **MOS Recommendation** (0.3-0.7): higher MOS when growth is low, moat/management scores are weak, or balance sheet is poor.
 
-### Qualitative Analysis Agent (experimental, in `nlp/research_agent/`)
+### Qualitative Analysis Agent (in `nlp/research_agent/`)
 
-An LLM-based research agent that produces structured JSON outputs: `business_profile.json`, `unit_economics.json`, `industry.json`, `moat.json`, `management.json`, `peers.json`, `risks.json`, `thesis.json`. Follows the playbook in `docs/spec-ideas/qualitative-analysis-v2.md`. The agent consumes quantitative data via the `/agent-bundle` endpoint and enriches it with qualitative research.
+Harness: 8 sprints producing structured JSON outputs (`business_profile.json`, `unit_economics.json`, `industry.json`, `moat.json`, `management.json`, `peers.json`, `risks.json`, `thesis.json`). Implementation branch: `rahul/increment2-contracts` (merged). Calibration fixes in PR #52.
+
+**Current Status (2026-05-20):**
+- 25-company pilot complete; 5-8 sprint pass rates 56%–96% (06_peers at 0% due to data, not code)
+- Contract model tiers: haiku for 01–05,07; sonnet for 06_peers + 08_thesis (lowered threshold to 10/20)
+- Issue #51 (06_peers 0% pass rate) design phase launched on branch `rahul/issue51-peers-option-b`
+
+**Issue #51 Design Docs:**
+1. `docs/spec-ideas/ISSUE-51-PEERS-OPTION-B-DESIGN.md` — Peer corpus architecture, tier classification, LLM ticker resolution
+2. `docs/spec-ideas/BATCH-INGESTION-PIPELINE-DESIGN.md` — Batch job infrastructure for peer seeding (PostgreSQL tables, Celery tasks, 9 new API endpoints)
+
+**Solution approach:** (a) User-maintained Excel peer affiliations → batch pipeline ingest (b) Peer bundle fetching + ticker resolution (c) DB-ranking tier classification (d) Wired into 06_peers contract via orchestrator. Expected peer pass rate 60%+ after corpus seeded.
+
+Follows the playbook in `docs/spec-ideas/qualitative-analysis-v2.md`. Agent consumes quantitative data via `/agent-bundle` endpoint.
 
 ### Phase Status
 
