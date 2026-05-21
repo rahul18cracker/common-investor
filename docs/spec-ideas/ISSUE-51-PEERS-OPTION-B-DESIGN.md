@@ -257,3 +257,68 @@ The LLM evaluator in `03_industry` can flag obviously wrong tier assignments.
 | 2026-05-20 | One-Shot vs. Two-Step TBD | Pending discussion on sequencing risk |
 | 2026-05-20 | Peer count target: 5 | Balances tier distribution with ingestion overhead |
 | 2026-05-20 | LLM ticker resolution preferred | Zero new HTTP deps, adequate for S&P 500 universe |
+
+---
+
+## Sub-task Decomposition (Updated)
+
+Sub-tasks with estimates and dependencies:
+
+- **`make db-backup`** (~0.5 day, no deps) — pg_dump to `~/.common-investor/backups/`, run before any batch ingestion
+
+- **Sub-task 1: SEC Item 1 Competition Extractor** (~1 day, no deps) — parse competitor names from Item 1 text already in `sec_item1.py` output; returns list of raw company names
+
+- **Sub-task 2: LLM Ticker Resolver** (~1 day, no deps) — haiku call converts names to tickers; records resolution source in sprint trace; no Tavily (deferred to #53); graceful skip on 404
+
+- **Sub-task 3: Batch Ingestion Pipeline** (~3-4 days, depends on user Excel sheet) — full design in `BATCH-INGESTION-PIPELINE-DESIGN.md`; three modes: mass_ingest, quarterly_refresh, peer_prewarm; PostgreSQL job state tables; EDGAR rate limiting; resumable failures
+
+- **Sub-task 4: Peer Bundle Fetching + Orchestrator wiring** (~2 days, depends on Sub-tasks 1+2) — `data_fetcher.fetch_peer_bundles()`; orchestrator passes peer_bundles to 06_peers builder; builder includes peer financial data in static context; graceful fallback for uningested peers
+
+- **Sub-task 5: DB-Ranking Tier Classification** (~1 day, depends on Sub-task 3 corpus being ingested) — query own DB for same-SIC companies; rank by composite score (ROIC persistence + gross margin + rev CAGR); assign leader/average/laggard deterministically; fallback to LLM classification if < 3 ingested peers
+
+- **Sub-task 6: 06_peers Contract + Grounding Updates** (~1 day, depends on Sub-tasks 4+5) — per-peer grounding checks against bundle data; evidence_quality criterion updated; tests
+
+- **Sub-task 7 (One-Shot only): 03_industry Schema + absolute_positioning + thesis discount** (~3 days, depends on Sub-tasks 5+6) — breaking schema change to peer_candidates; absolute_positioning field; deterministic discount in 08_thesis
+
+---
+
+## Parallelisation Strategy
+
+Which sub-tasks can run in parallel worktrees / separate Claude sessions:
+
+**Wave 1 (fully parallel, no deps, start immediately):**
+- Worktree A: `make db-backup` + Sub-task 1 (Item 1 extractor) + Sub-task 2 (ticker resolver) — small, can be done in one worktree
+- Worktree B: Sub-task 3 (batch pipeline) — larger, isolated; blocked on user Excel sheet for actual corpus run but implementation can proceed
+
+**Wave 2 (after Wave 1 completes):**
+- Worktree C: Sub-task 4 (peer bundle fetching) — needs Sub-tasks 1+2 from Worktree A
+- Human dependency: user runs corpus ingestion (Sub-task 3 Mode A with Excel sheet)
+
+**Wave 3 (after Wave 2 + corpus ingested):**
+- Worktree D: Sub-task 5 (DB tier classification) — needs corpus in DB
+- Merges into Sub-task 6 (06_peers contract) — needs Sub-tasks 4+5
+
+**Wave 4 (optional, one-shot):**
+- Sub-task 7 (03_industry schema + thesis discount) — after Sub-task 6 verified in production
+
+**Critical path:** Sub-task 3 corpus ingestion (human) → Sub-task 5 → Sub-task 6 → Sub-task 7
+**Parallel path:** Sub-tasks 1+2 → Sub-task 4 → Sub-task 6
+
+---
+
+## DB Backup Decision
+
+- **Immediate:** `make db-backup` command (manual, before batch runs)
+- **Phase 2:** automated S3 backup (tracked in GitHub tech debt issue #54)
+- **Rationale:** Phase 1 is laptop monolith; managed Postgres deferred to Phase 2 K8s migration
+
+---
+
+## Updated Decision Log entries
+
+Add these rows to the Decision Log table:
+- 2026-05-20: Tavily deferred — LLM world knowledge sufficient for S&P 500 universe; tracked in #53
+- 2026-05-20: DB-persisted job state chosen over file-based — queryable, no artifact storage overhead
+- 2026-05-20: pg_dump backup chosen — `make db-backup` immediate; S3 automation deferred to #54
+- 2026-05-20: User owns corpus curation — Excel sheet with ~90 companies, 15 categories, 2/2/2 tier distribution
+- 2026-05-20: Peer count target confirmed at 5 per company (was 3)
